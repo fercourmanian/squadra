@@ -131,6 +131,18 @@ function check(name, cond, detail) {
   await E(() => { setRole('padre'); ACCT_ID = 1; CID = 1; navTo(0); });
   check('el padre ve la convocatoria recién convocada', /Club Coordinado/.test(await txt()));
 
+  console.log('Falta convocar con otra convocatoria antes');
+  await fresh();
+  await E(() => { setRole('coord'); TID = 1; openWz(null, null, true); });
+  check('el asistente propone la fecha según el "hoy" de la app (+7 días)', await E(() => _WZ.data.fecha === dAdd(TODAY, 7) && _WZ.data.lim === dAdd(TODAY, 5)));
+  await E(() => { wzNext(); _WZ.data.rival = 'vs. Unión Saavedra'; wzNext(); });
+  await E(() => { setRole('dt'); TID = 1; navTo(0); });
+  const ini = await txt();
+  check('Inicio del DT: aviso "Falta convocar" aunque haya otra convocatoria antes', /Falta convocar vs\. Unión Saavedra 20 Nov[\s\S]*Convocar[\s\S]*PRÓXIMA CONVOCATORIA vs\. Deportivo La Loma/i.test(ini), ini.slice(0, 260));
+  await E(() => navTo(1));
+  const cvs = await txt();
+  check('Convocatorias: aviso arriba y la lista ordenada por fecha con botón Convocar', /Falta convocar vs\. Unión Saavedra/.test(cvs) && /PRÓXIMAS Partido vs\. Deportivo La Loma[\s\S]*Partido vs\. Unión Saavedra[\s\S]*📋 Convocar/i.test(cvs), cvs.match(/PRÓXIMAS[\s\S]{0,200}/i));
+
   console.log('Entrenamientos fijos con lista');
   await fresh();
   await E(() => { setRole('dt'); });
@@ -161,9 +173,13 @@ function check(name, cond, detail) {
   await clickText('content', 'Avisar que no va');
   const modal = await E(() => document.getElementById('overlay-root').innerText.replace(/\s+/g, ' '));
   check('el modal lista los entrenamientos de 2 semanas', /Mar 17\/11[\s\S]*Jue 19\/11[\s\S]*Mar 24\/11[\s\S]*Jue 26\/11/.test(modal), modal.slice(0, 200));
-  await E(() => { window._eav.no['2026-11-17'] = true; window._eav.mot = 'turno médico'; saveEntAviso(); });
+  await E(() => { window._eav.no['2026-11-17'] = true; openEntAviso(1); });
+  check('al marcar "No va" aparece el motivo de ese día', /Motivo del Mar 17\/11/.test(await E(() => document.getElementById('overlay-root').innerHTML)));
+  await E(() => { window._eav.mot['2026-11-17'] = 'turno médico'; window._eav.no['2026-11-24'] = true; window._eav.mot['2026-11-24'] = 'viaje'; saveEntAviso(); });
+  check('cada día guarda su propio motivo', await E(() => entAviso(gT(1), '2026-11-24', 7).motivo === 'viaje'));
+  await E(() => { openEntAviso(1); window._eav.no['2026-11-24'] = false; saveEntAviso(); });
   check('el aviso queda guardado con motivo', await E(() => { const a = entAviso(gT(1), '2026-11-17', 7); return a && a.motivo === 'turno médico' && a.name === 'Florencia Paz'; }));
-  check('alerta al DT', await E(() => /Florencia avisó que Mateo no va al entrenamiento del Mar 17\/11 · turno médico · aviso a Gustavo Ferrari/.test(ALERTS[0].msg)), await E(() => ALERTS[0].msg));
+  check('alerta al DT (una por día, con su motivo)', await E(() => ALERTS.some(x => /Florencia avisó que Mateo no va al entrenamiento del Mar 17\/11 · turno médico · aviso a Gustavo Ferrari/.test(x.msg)) && ALERTS.some(x => /Mar 24\/11 · viaje/.test(x.msg))));
   check('el padre ve "No va: Mar 17/11"', /No va: Mar 17\/11[\s\S]*Cambiar/.test(await txt()));
   await E(() => { setRole('dt'); TID = 1; navTo(0); });
   check('la tarjeta del DT muestra el aviso', /1 avisó que no va: Mateo \(turno médico\)/.test(await txt()), (await txt()).match(/Entrenamientos[\s\S]{0,220}/i));
