@@ -1,0 +1,120 @@
+// Flujos clave de la demo, con verificaciones. Falla (exit 1) si algo no da lo esperado.
+// Uso: node tests/flows.js
+const { chromium } = require('playwright');
+const path = require('path');
+
+const FILE = 'file://' + path.resolve(__dirname, '..', 'squadra_v22.html');
+let failed = 0, passed = 0;
+function check(name, cond, detail) {
+  if (cond) { passed++; console.log('  ✔ ' + name); }
+  else { failed++; console.log('  ✘ ' + name + (detail !== undefined ? ' → ' + JSON.stringify(detail) : '')); }
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await ctx.route(/^https?:/, r => r.abort());
+  const page = await ctx.newPage();
+  let errs = [];
+  page.on('pageerror', e => errs.push(e.message));
+  page.on('dialog', d => d.accept().catch(() => {}));
+  const E = (fn, arg) => page.evaluate(fn, arg);
+  const txt = () => E(() => document.getElementById('content').innerText.replace(/\s+/g, ' '));
+  async function fresh() {
+    await page.goto(FILE); await E(() => localStorage.clear()); await page.goto(FILE); await page.waitForTimeout(150); errs = [];
+  }
+  const clickText = (root, re, filter) => E(([root, re, filter]) => {
+    const els = [...document.querySelectorAll('#' + root + ' button, #' + root + ' [onclick]')]
+      .filter(x => new RegExp(re).test(x.innerText) && (!filter || new RegExp(filter).test(x.getAttribute('onclick') || '')));
+    const el = els[els.length - 1]; if (!el) return false; el.click(); return true;
+  }, [root, re, filter]);
+
+  console.log('Arranque');
+  await fresh();
+  check('abre directo en la demo, sin login', await E(() => getComputedStyle(document.getElementById('auth-screen')).display === 'none'));
+  check('sq_version actual', await E(() => localStorage.getItem('sq_version')) !== null);
+
+  console.log('Guion del DT (7 de 9 → 9 de 9)');
+  await E(() => { setRole('dt'); });
+  check('DT entra directo a Astu Blanco', await E(() => T().name.indexOf('Astu Blanco') !== -1 && window._dtTeamSelected));
+  check('Inicio: 7/9 · Faltan 2', /7\/9[\s\S]*Faltan 2/.test(await txt()), (await txt()).slice(0, 200));
+  await E(() => navTo(1));
+  check('Convocatoria: 7 de 9 · Faltan 2', /7 de 9 ⚠ Faltan 2/.test(await txt()));
+  check('pendientes agrupados primero', /Sin responder \(3\)[\s\S]*No pueden \(1\)[\s\S]*Confirmados \(7\)/.test(await txt()));
+  const wa = await E(() => waText(fCV(1, 1), T()));
+  check('mensaje WhatsApp con formato del DT', /^ASTU BLANCO ⚪ 🆚 Deportivo La Loma\n\n📅 Domingo 15\/11\n⏰ 09:45 citados \(partido 10:00\)\n🏟️ Cancha 1/.test(wa), wa.split('\n').slice(0, 5));
+  const rem = await E(() => { let u = ''; const o = window.open; window.open = x => { u = x; }; remindPend(1); window.open = o; return decodeURIComponent(u.split('text=')[1] || ''); });
+  check('Recordar por WhatsApp lista los 3 pendientes', /Faltan confirmar:\n• Mateo Paz\n• Simón Aguirre\n• Facundo Luna/.test(rem), rem);
+
+  console.log('Préstamo');
+  await E(() => openAddToConv(1));
+  check('Sumar jugador muestra a Astu Azul', /Préstamo · 🔵 Astu Azul/i.test(await E(() => document.getElementById('overlay-root').innerText)));
+  await E(() => addToConv(1, gid(2, 5)));
+  await E(() => closeOverlay());
+  check('Gael Ortiz queda convocado como préstamo', await E(() => fCV(1, 1).jug.indexOf(-2005) !== -1 && fJ(1, -2005).prest === 2));
+  check('aviso al DT de Azul', await E(() => /convocó a Gael Ortiz \(de 🔵 Astu Azul\).*aviso a Pablo Rinaldi/.test(ALERTS[0].msg)));
+  check('badge préstamo en la lista', /Gael Ortiz Mediocampo🔵 préstamo/.test(await txt()));
+
+  console.log('Padres');
+  await E(() => setRole('padre'));
+  check('Florencia ve a Mateo pendiente', /Mateo Paz[\s\S]*Deportivo La Loma[\s\S]*Pendiente/.test(await txt()));
+  await clickText('content', 'Sí asiste', '^qRsvp\\(1');
+  check('Mateo confirmado en la convocatoria correcta', await E(() => fCV(1, 1).resp[7] === 'si'));
+  await E(() => { ACCT_ID = 3; CID = 2; navTo(0); });
+  check('Carolina ve la tarjeta de préstamo', /Astu Blanco convocó a Gael · préstamo/.test(await txt()));
+  await clickText('content', 'Sí asiste', '^loanRsvp');
+  check('respuesta del préstamo guardada', await E(() => fCV(1, 1).resp[-2005] === 'si'));
+  check('su propia convocatoria (Azul) no cambió por el préstamo', await E(() => fCV(2, 1).resp[5] === 'si'));
+  await E(() => { setRole('dt'); TID = 1; navTo(1); });
+  check('DT: 9 de 9 ✅ Listo', /9 de 9 ✅ Listo/.test(await txt()));
+
+  console.log('Match Day y Guardar resultado');
+  await E(() => { navTo(2); window._dtMDTab = 'partido'; render(); });
+  await E(() => { addGoal(true); addGoal(false); saveEv('gol', 9); });
+  check('goles registrados como eventos', await E(() => T().md.ev.length === 3 && T().md.us === 2 && T().md.them === 1));
+  await E(() => { const e = T().md.ev.find(x => x.desc === 'Gol nuestro'); delEv(e.id); });
+  check('borrar gol sin autor descuenta del lado correcto', await E(() => T().md.us === 1 && T().md.them === 1));
+  await E(() => { const n = document.getElementById('nota-match'); if (n) n.value = 'Nota de prueba'; closeNormalMatch(); });
+  const h = await E(() => HIST[1][0]);
+  check('queda en Anteriores con rival, marcador y nota', h.rival === 'vs. Deportivo La Loma' && h.res.us === 1 && h.res.gc === 1 && h.nota === 'Nota de prueba', h);
+  check('eventos con nombre', await E(() => HIST[1][0].ev.map(e => e.desc).join('|')) === 'Gol del rival|Francisco Ibarra');
+  check('partido cerrado sale de la convocatoria activa', await E(() => fCV(1, 1).cerrado === true && matchCV(1) === null));
+  check('suma a estadísticas (PJ 14)', await E(() => gT(1).stats.pj === 14));
+  await page.waitForTimeout(800);
+  await page.goto(FILE); await page.waitForTimeout(150);
+  check('persiste al recargar', await E(() => fCV(1, 1).cerrado === true && HIST[1][0].nota === 'Nota de prueba'));
+
+  console.log('Citación y mínimo');
+  await fresh();
+  check('citación por defecto 15 min antes', await E(() => citDef('10:00') === '09:45' && citDef('00:10') === '23:55'));
+  await E(() => { setRole('dt'); openSettings(); document.getElementById('cfg-min').value = '7'; saveSettings(); });
+  check('mínimo editable: 7 → Listo', await E(() => teamStatus(T()) === 'listo'));
+  await E(() => { openSettings(); document.getElementById('cfg-min').value = ''; saveSettings(); });
+  check('mínimo vacío → formato (8)', await E(() => faltanTxt(T()) === '7/8 · faltan 1'));
+
+  console.log('Asistencia con préstamos');
+  await fresh();
+  const att = await E(() => {
+    // Gael (Azul, jugador 5) jugó a préstamo en un partido pasado de Blanco
+    const c = gT(1).cv.find(x => x.tipo === 'partido' && x.fecha < TODAY);
+    c.jug.push(gid(2, 5)); c.resp[gid(2, 5)] = 'si';
+    const a = getAttDots(2, 5); return { totalP: a.totalP, okP: a.okP };
+  });
+  const base = await E(() => { const a = getAttDots(2, 4); return { totalP: a.totalP }; });
+  check('el partido a préstamo se suma a su asistencia', att.totalP === base.totalP + 1, { att, base });
+
+  console.log('Padre: sub-pestaña');
+  await fresh();
+  await E(() => { setRole('padre'); CID = 1; navTo(1); _pTabCid[1] = 'myhijo'; render(); navTo(0); });
+  await clickText('content', 'Ver detalles', 'CID=1');
+  check('volver a Convocatoria abre la convocatoria, no la última sub-pestaña', /PARTIDO vs\. Deportivo La Loma/.test(await txt()), (await txt()).slice(0, 120));
+
+  console.log('Reiniciar demo');
+  await E(() => clearState()); await page.waitForTimeout(600);
+  check('vuelve a los datos de ejemplo', await E(() => HIST[1].length === 3 && !fCV(1, 1).cerrado));
+
+  check('sin errores de JavaScript', errs.length === 0, errs);
+  await browser.close();
+  console.log((failed ? '✘' : '✔') + ' Flujos: ' + passed + ' OK, ' + failed + ' fallidos');
+  process.exit(failed ? 1 : 0);
+})();
