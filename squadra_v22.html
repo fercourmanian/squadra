@@ -916,17 +916,18 @@ function setEntAviso(t,ds,jid,motivo,acct){if(!t.entAv)t.entAv={};if(!t.entAv[ds
 function delEntAviso(t,ds,jid){if(t.entAv&&t.entAv[ds]){delete t.entAv[ds][jid];if(!Object.keys(t.entAv[ds]).length)delete t.entAv[ds]}}
 // Modal del padre: marca los entrenamientos a los que no va
 function openEntAviso(kid){var ch=gCh(kid),t=gT(ch.tid),fs=entProx(t,14);
-  if(!window._eav||window._eav.kid!==kid){window._eav={kid:kid,no:{},mot:""};fs.forEach(function(f){var a=entAviso(t,f.fecha,ch.jid);if(a){window._eav.no[f.fecha]=true;if(a.motivo)window._eav.mot=a.motivo}})}
+  // no[fecha]=true si no va; mot[fecha]=motivo de ese día (opcional)
+  if(!window._eav||window._eav.kid!==kid){window._eav={kid:kid,no:{},mot:{}};fs.forEach(function(f){var a=entAviso(t,f.fecha,ch.jid);if(a){window._eav.no[f.fecha]=true;if(a.motivo)window._eav.mot[f.fecha]=a.motivo}})}
   var S=window._eav,nombre=ch.n.split(" ")[0];
   var rows=fs.map(function(f){var no=!!S.no[f.fecha];return'<div class="card-row" style="cursor:pointer;min-height:48px" onclick="window._eav.no[\''+f.fecha+'\']=!window._eav.no[\''+f.fecha+'\'];openEntAviso('+kid+')">'
     +'<div style="flex:1"><div style="font-size:13px;font-weight:600">'+fmtDia(f.fecha)+(f.fecha===TODAY?' · hoy':'')+'</div><div style="font-size:11px;color:var(--ink3)">'+f.hora+(f.lugar?' · '+f.lugar:'')+'</div></div>'
-    +(no?'<span class="bdg bdg-no">✗ No va</span>':'<span class="bdg bdg-si">✓ Va</span>')+'</div>'}).join('');
+    +(no?'<span class="bdg bdg-no">✗ No va</span>':'<span class="bdg bdg-si">✓ Va</span>')+'</div>'
+    +(no?'<div style="padding:0 13px 10px;border-bottom:1px solid var(--border)"><input class="inp" style="margin:0" aria-label="Motivo del '+fmtDia(f.fecha)+'" placeholder="Motivo del '+fmtDia(f.fecha)+' (opcional): turno médico, viaje…" value="'+(S.mot[f.fecha]||'').replace(/"/g,'&quot;')+'" oninput="window._eav.mot[\''+f.fecha+'\']=this.value"></div>':'')}).join('');
   showOverlay(mHdr("Entrenamientos de "+nombre)+'<div class="modal-body" style="padding-bottom:4px"><div style="font-size:12px;color:var(--ink3)">Van todos. Tocá los días que '+nombre+' no va, así el DT sabe.</div></div>'
     +'<div class="card" style="margin:0 12px">'+(rows||'<div style="padding:12px;font-size:12px;color:var(--ink3)">No hay entrenamientos en las próximas 2 semanas.</div>')+'</div>'
-    +'<div class="modal-body"><div class="inp-lbl">Motivo (opcional)</div><input id="eav-mot" class="inp" placeholder="Ej: turno médico, viaje" value="'+(S.mot||'').replace(/"/g,'&quot;')+'" oninput="window._eav.mot=this.value">'
-    +'<button class="btn btn-p" onclick="saveEntAviso()">Guardar</button></div>')}
+    +'<div class="modal-body"><button class="btn btn-p" onclick="saveEntAviso()">Guardar</button></div>')}
 function saveEntAviso(){var S=window._eav;if(!S)return;var ch=gCh(S.kid),t=gT(ch.tid),acct=gAcct(ACCT_ID),n=0;
-  entProx(t,14).forEach(function(f){if(S.no[f.fecha]){setEntAviso(t,f.fecha,ch.jid,S.mot,acct);n++}else delEntAviso(t,f.fecha,ch.jid)});
+  entProx(t,14).forEach(function(f){if(S.no[f.fecha]){setEntAviso(t,f.fecha,ch.jid,(S.mot[f.fecha]||"").trim(),acct);n++}else delEntAviso(t,f.fecha,ch.jid)});
   window._eav=null;closeOverlay();saveState();render();toast(n?"✅ Avisamos al DT · "+n+" entrenamiento"+(n>1?"s":""):"✅ Va a todos")}
 // Lista: todos presentes por defecto; el DT marca quién faltó
 function openLista(ds){var t=T(),li=entLista(t,ds);
@@ -959,6 +960,12 @@ function openEntEditor(){var t=T();if(!window._entEd)window._entEd=JSON.parse(JS
     +'<button class="btn btn-o" style="margin:4px 0 10px" onclick="window._entEd.push({dia:2,hora:\'18:00\',lugar:\'\'});openEntEditor()">+ Agregar día</button>'
     +'<button class="btn btn-p" onclick="saveEnt()">Guardar horario</button></div>')}
 function saveEnt(){var t=T();t.ent=(window._entEd||[]).filter(function(e){return e.hora});window._entEd=null;closeOverlay();saveState();render();toast("✅ Horario guardado")}
+// Partidos creados por el coordinador que el DT todavía no convocó (excepto uno ya mostrado)
+function porConvList(t,salvo){return t.cv.filter(function(c){return c.porConvocar&&!c.can&&!c.cerrado&&c.fecha>=TODAY&&c!==salvo}).sort(function(a,b){return a.fecha<b.fecha?-1:1})}
+function porConvAviso(t,salvo){var l=porConvList(t,salvo);if(!l.length)return'';
+  return'<div class="card" style="margin-bottom:14px;border:2px solid #fdba74;background:#fff7ed">'+l.map(function(c){return'<div class="card-row" style="gap:8px"><div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:800;color:#c2410c">📋 Falta convocar</div>'
+    +'<div style="font-size:13px;font-weight:700;color:var(--ink)">'+c.rival+'</div><div style="font-size:11px;color:var(--ink3)">'+fmt(c.fecha)+' · '+horaTxt(c)+'</div></div>'
+    +'<button class="btn-sm" style="color:#c2410c;border-color:#fdba74;font-weight:700" onclick="openConvocar('+c.id+')">Convocar</button></div>'}).join('')+'</div>'}
 function fCV(tmid,cvid){var t=gT(tmid);for(var i=0;i<t.cv.length;i++)if(t.cv[i].id===cvid)return t.cv[i];return null}
 // Convocatoria activa: la de hoy o la proxima por fecha/hora (no cancelada). Con jid, solo las que incluyen a ese jugador.
 function actCV(tmid,jid){var t=gT(tmid||TID),best=null;for(var i=0;i<t.cv.length;i++){var c=t.cv[i];if(c.can||c.cerrado||c.fecha<TODAY||c.tipo==="entrenamiento")continue;if(jid!==undefined&&c.jug.indexOf(jid)===-1)continue;if(!best||c.fecha<best.fecha||(c.fecha===best.fecha&&(c.hora||"")<(best.hora||"")))best=c}return best}
@@ -1796,6 +1803,7 @@ function rDTHome(){
   // Season stats
   // Proxima convocatoria (reemplaza Victorias/Empates/Derrotas: en Promocionales importa quien va)
   var ncv=actCV();
+  h+=porConvAviso(t,ncv&&ncv.porConvocar?ncv:null);
   if(ncv&&ncv.porConvocar){h+=porConvCard(ncv);}
   else if(ncv){
     var nc=cvCount(ncv),nm=minConf(t),isM=ncv.tipo!=="entrenamiento",nok=!isM||nc.si>=nm;
@@ -1848,6 +1856,7 @@ function rDTConvs(){
   var cv=actCV();
 
   // Active convocation detail at top
+  if(!(cv&&cv.porConvocar)){var pca=porConvAviso(t,null);if(pca)h+=pca;}
   if(cv&&cv.porConvocar){h+=porConvCard(cv,'0 0 14px');}
   else if(cv){
     var si=0,no=0,pd=0;cv.jug.forEach(function(id){var r=cv.resp[id]||"pendiente";if(r==="si")si++;else if(r==="no")no++;else pd++});
@@ -1935,6 +1944,7 @@ function rDTConvs(){
   // Upcoming section
   if(upcoming.length){
     h+='<div class="slbl">Próximas</div>';
+    upcoming.sort(function(a,b){return (a.fecha+(a.hora||""))<(b.fecha+(b.hora||""))?-1:1});
     upcoming.forEach(function(cv){h+=rDTConvCard(cv,t)});
   }else{
     h+='<div class="card" style="padding:18px 13px;text-align:center;margin-bottom:14px">'
@@ -1971,7 +1981,8 @@ function rDTConvCard(cv,t){
     +(cv.can?'<span class="bdg" style="background:#fde8e8;color:#c0392b;border:1px solid #f5b8b8">CANCELADA</span>':'')
     +'<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+cv.rival+'</div>'
     +'<div style="font-size:11px;color:var(--ink3);margin-top:1px">'+fmt(cv.fecha)+' · '+cv.hora+'hs · '+cv.lugar+'</div></div>'
-    +'<div style="font-size:12px;font-weight:700;color:'+(pct>=80?t.color:pct>=50?"#9a7d0a":"#e84040")+';flex-shrink:0">'+si+'/'+tot+'</div>'
+    +(cv.porConvocar?'<button class="btn-sm" style="color:#c2410c;border-color:#fdba74;font-weight:700" onclick="event.stopPropagation();openConvocar('+cv.id+')">📋 Convocar</button>'
+      :'<div style="font-size:12px;font-weight:700;color:'+(pct>=80?t.color:pct>=50?"#9a7d0a":"#e84040")+';flex-shrink:0">'+si+'/'+tot+'</div>')
     +'<div style="font-size:11px;color:var(--ink4);margin-left:4px">'+(isOpen?"▲":"▼")+'</div>'
     +'</div>';
   if(isOpen){
@@ -2426,9 +2437,9 @@ function saveSettings(){var t=T();var n=document.getElementById("cfg-name"),c=do
 
 function openWz(eid,did,coord){
   var d=new Date();var nw=new Date(d);var lm=new Date(d);nw.setDate(d.getDate()+7);lm.setDate(d.getDate()+5);
-  _WZ={active:true,step:1,eid:eid,did:did,data:{tipo:"partido",rival:"",fecha:nw.toISOString().split("T")[0],hora:"10:00",lugar:"",lim:lm.toISOString().split("T")[0],jug:{},esp:{entrada:"gratis",entradaMonto:"",estac:"no",estacMonto:""},log:{enc:"",henc:"07:30",trans:"",alm:"",costo:""},torneo_id:null}};
+  _WZ={active:true,step:1,eid:eid,did:did,data:{tipo:"partido",rival:"",fecha:dAdd(TODAY,7),hora:"10:00",lugar:"",lim:dAdd(TODAY,5),jug:{},esp:{entrada:"gratis",entradaMonto:"",estac:"no",estacMonto:""},log:{enc:"",henc:"07:30",trans:"",alm:"",costo:""},torneo_id:null}};
   if(eid){var cv=fCV(TID,eid);if(cv){_WZ.data={tipo:cv.tipo,rival:cv.rival,fecha:cv.fecha,hora:cv.hora,lugar:cv.lugar,lim:cv.lim,jug:{},esp:cv.esp?JSON.parse(JSON.stringify(cv.esp)):{entrada:"gratis",entradaMonto:"",estac:"no",estacMonto:""},log:cv.logistica?JSON.parse(JSON.stringify(cv.logistica)):{enc:"",henc:"07:30",trans:"",alm:"",costo:""}};cv.jug.forEach(function(i){_WZ.data.jug[i]=true})}}
-  else if(did){var cv=fCV(TID,did);if(cv){_WZ.data={tipo:cv.tipo,rival:cv.rival+" (copia)",fecha:nw.toISOString().split("T")[0],hora:cv.hora,lugar:cv.lugar,lim:lm.toISOString().split("T")[0],jug:{},esp:cv.esp?JSON.parse(JSON.stringify(cv.esp)):{entrada:"gratis",entradaMonto:"",estac:"no",estacMonto:""},log:cv.logistica?JSON.parse(JSON.stringify(cv.logistica)):{enc:"",henc:"07:30",trans:"",alm:"",costo:""}};cv.jug.forEach(function(i){_WZ.data.jug[i]=true})}}
+  else if(did){var cv=fCV(TID,did);if(cv){_WZ.data={tipo:cv.tipo,rival:cv.rival+" (copia)",fecha:dAdd(TODAY,7),hora:cv.hora,lugar:cv.lugar,lim:dAdd(TODAY,5),jug:{},esp:cv.esp?JSON.parse(JSON.stringify(cv.esp)):{entrada:"gratis",entradaMonto:"",estac:"no",estacMonto:""},log:cv.logistica?JSON.parse(JSON.stringify(cv.logistica)):{enc:"",henc:"07:30",trans:"",alm:"",costo:""}};cv.jug.forEach(function(i){_WZ.data.jug[i]=true})}}
   _WZ.coord=!!coord;
   window._wzPrevJug=null;if(eid){var _ec=fCV(TID,eid);if(_ec){if(_ec.cit)_WZ.data.cit=_ec.cit;window._wzPrevJug=_ec.jug.slice()}}
   renderWz()
