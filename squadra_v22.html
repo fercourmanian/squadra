@@ -43,6 +43,7 @@
 .att-d{width:9px;height:9px;border-radius:50%;flex-shrink:0}
 .att-d.si{background:#22c55e}
 .att-d.no-e{background:#e5e7eb}
+.att-d.jus{background:#fcd34d}
 .att-d.no-p{background:#ef4444}
 .att-d.nc{background:none;border:1.5px solid #d1d5db}
 .att-sep{width:1px;height:12px;background:#e5e7eb;margin:0 3px}
@@ -894,23 +895,54 @@ function entCard(t){
   var last=lastEntDate(t),li=last?entLista(t,last):null,nx=nextEnt(t),h='<div class="card" style="margin-bottom:14px">';
   h+='<div class="card-row" style="align-items:flex-start"><div style="flex:1;min-width:0"><div class="slbl" style="margin:0 0 4px">🏃 Entrenamientos · van todos</div>'
     +'<div style="font-size:14px;font-weight:700">'+entTxt(t)+'</div>'
-    +(nx?'<div style="font-size:12px;color:var(--ink3);margin-top:3px">Próximo: '+(nx.fecha===TODAY?'hoy':fmtDia(nx.fecha))+' · '+nx.hora+'</div>':'')+'</div>'
+    +(nx?'<div style="font-size:12px;color:var(--ink3);margin-top:3px">Próximo: '+(nx.fecha===TODAY?'hoy':fmtDia(nx.fecha))+' · '+nx.hora+'</div>':'')
+    +(function(){if(!nx)return'';var av=entAvisos(t,nx.fecha);if(!av.length)return'';
+      return'<div style="font-size:12px;color:#9a7d0a;margin-top:4px">⚠ '+(av.length===1?'1 avisó que no va':av.length+' avisaron que no van')+': '+av.map(function(x){var j=fJ(t.id,x.jid);return(j?j.n.split(" ")[0]:"?")+(x.av.motivo?' ('+x.av.motivo+')':'')}).join(', ')+'</div>'})()
+    +'</div>'
     +'<button class="btn-sm" onclick="openEntEditor()">Editar</button></div>';
   if(last){var c=li?cvCount(li):null;
     h+='<div style="padding:10px 13px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px">'
       +'<div style="flex:1;font-size:12px;color:var(--ink2)">'+(li?'Lista del '+fmtDia(last)+': <b>'+c.si+'/'+li.jug.length+' presentes</b>':'<b>Falta la lista</b> del '+(last===TODAY?'entrenamiento de hoy':fmtDia(last)))+'</div>'
       +'<button class="btn-sm" style="'+(li?'':'color:#c2410c;border-color:#fdba74;font-weight:700')+'" onclick="openLista(\''+last+'\')">'+(li?'Editar lista':'Tomar lista')+'</button></div>'}
   return h+'</div>'}
+// ===== Avisos de ausencia de los padres (próximas 2 semanas, motivo opcional) =====
+function entProx(t,dias){var out=[];for(var i=0;i<(dias||14);i++){var ds=dAdd(TODAY,i),e=entOn(t,ds);if(e)out.push({fecha:ds,hora:e.hora,lugar:e.lugar})}return out}
+function entAviso(t,ds,jid){return t.entAv&&t.entAv[ds]?t.entAv[ds][jid]||null:null}
+function entAvisos(t,ds){var a=t.entAv&&t.entAv[ds]?t.entAv[ds]:{};return Object.keys(a).map(function(k){return{jid:Number(k),av:a[k]}})}
+function setEntAviso(t,ds,jid,motivo,acct){if(!t.entAv)t.entAv={};if(!t.entAv[ds])t.entAv[ds]={};var nuevo=!t.entAv[ds][jid];
+  t.entAv[ds][jid]={aid:acct.id,name:acct.name,rel:acct.rel,motivo:motivo||"",t:fmt(TODAY)};
+  if(nuevo){var j=fJ(t.id,jid),dt=t.staff[0]?gSt(t.staff[0].sid):null;
+    ALERTS.unshift({id:Date.now()+Math.random(),tipo:"entav",msg:acct.name.split(" ")[0]+" avisó que "+(j?j.n.split(" ")[0]:"un jugador")+" no va al entrenamiento del "+fmtDia(ds)+(motivo?" · "+motivo:"")+(dt?" · aviso a "+dt.n:""),f:"Ahora",read:false})}}
+function delEntAviso(t,ds,jid){if(t.entAv&&t.entAv[ds]){delete t.entAv[ds][jid];if(!Object.keys(t.entAv[ds]).length)delete t.entAv[ds]}}
+// Modal del padre: marca los entrenamientos a los que no va
+function openEntAviso(kid){var ch=gCh(kid),t=gT(ch.tid),fs=entProx(t,14);
+  if(!window._eav||window._eav.kid!==kid){window._eav={kid:kid,no:{},mot:""};fs.forEach(function(f){var a=entAviso(t,f.fecha,ch.jid);if(a){window._eav.no[f.fecha]=true;if(a.motivo)window._eav.mot=a.motivo}})}
+  var S=window._eav,nombre=ch.n.split(" ")[0];
+  var rows=fs.map(function(f){var no=!!S.no[f.fecha];return'<div class="card-row" style="cursor:pointer;min-height:48px" onclick="window._eav.no[\''+f.fecha+'\']=!window._eav.no[\''+f.fecha+'\'];openEntAviso('+kid+')">'
+    +'<div style="flex:1"><div style="font-size:13px;font-weight:600">'+fmtDia(f.fecha)+(f.fecha===TODAY?' · hoy':'')+'</div><div style="font-size:11px;color:var(--ink3)">'+f.hora+(f.lugar?' · '+f.lugar:'')+'</div></div>'
+    +(no?'<span class="bdg bdg-no">✗ No va</span>':'<span class="bdg bdg-si">✓ Va</span>')+'</div>'}).join('');
+  showOverlay(mHdr("Entrenamientos de "+nombre)+'<div class="modal-body" style="padding-bottom:4px"><div style="font-size:12px;color:var(--ink3)">Van todos. Tocá los días que '+nombre+' no va, así el DT sabe.</div></div>'
+    +'<div class="card" style="margin:0 12px">'+(rows||'<div style="padding:12px;font-size:12px;color:var(--ink3)">No hay entrenamientos en las próximas 2 semanas.</div>')+'</div>'
+    +'<div class="modal-body"><div class="inp-lbl">Motivo (opcional)</div><input id="eav-mot" class="inp" placeholder="Ej: turno médico, viaje" value="'+(S.mot||'').replace(/"/g,'&quot;')+'" oninput="window._eav.mot=this.value">'
+    +'<button class="btn btn-p" onclick="saveEntAviso()">Guardar</button></div>')}
+function saveEntAviso(){var S=window._eav;if(!S)return;var ch=gCh(S.kid),t=gT(ch.tid),acct=gAcct(ACCT_ID),n=0;
+  entProx(t,14).forEach(function(f){if(S.no[f.fecha]){setEntAviso(t,f.fecha,ch.jid,S.mot,acct);n++}else delEntAviso(t,f.fecha,ch.jid)});
+  window._eav=null;closeOverlay();saveState();render();toast(n?"✅ Avisamos al DT · "+n+" entrenamiento"+(n>1?"s":""):"✅ Va a todos")}
 // Lista: todos presentes por defecto; el DT marca quién faltó
-function openLista(ds){var t=T(),li=entLista(t,ds);if(!window._lista||window._lista.fecha!==ds){window._lista={fecha:ds,aus:{}};if(li)li.jug.forEach(function(id){if(li.resp[id]==="no")window._lista.aus[id]=true})}
+function openLista(ds){var t=T(),li=entLista(t,ds);
+  // aus[jid] = "no" (faltó) o "jus" (faltó con aviso). Sin lista previa, los que avisaron arrancan como "jus".
+  if(!window._lista||window._lista.fecha!==ds){window._lista={fecha:ds,aus:{}};
+    if(li)li.jug.forEach(function(id){if(li.resp[id]==="no"||li.resp[id]==="jus")window._lista.aus[id]=li.resp[id]});
+    else entAvisos(t,ds).forEach(function(x){window._lista.aus[x.jid]="jus"})}
   var aus=window._lista.aus,n=t.j.filter(function(j){return!aus[j.id]}).length;
-  var rows=t.j.map(function(j){var a=!!aus[j.id];return'<div class="card-row" style="cursor:pointer;min-height:48px" onclick="togLista('+j.id+')">'+av(j,26,t.color)+'<div style="flex:1;margin-left:6px;font-size:13px;font-weight:600">'+j.n+'</div>'
-    +(a?'<span class="bdg bdg-no">✗ Faltó</span>':'<span class="bdg bdg-si">✓ Presente</span>')+'</div>'}).join('');
-  showOverlay(mHdr("Lista · "+fmtDia(ds))+'<div class="modal-body" style="padding-bottom:4px"><div style="font-size:12px;color:var(--ink3)">Todos figuran presentes. Tocá a los que faltaron.</div></div><div class="card" style="margin:0 12px">'+rows+'</div>'
+  var rows=t.j.map(function(j){var a=aus[j.id],avi=entAviso(t,ds,j.id);return'<div class="card-row" style="cursor:pointer;min-height:48px" onclick="togLista('+j.id+')">'+av(j,26,t.color)+'<div style="flex:1;margin-left:6px;min-width:0"><div style="font-size:13px;font-weight:600">'+j.n+'</div>'
+    +(avi?'<div style="font-size:11px;color:#9a7d0a">Avisó '+avi.name.split(" ")[0]+(avi.motivo?' · '+avi.motivo:'')+'</div>':'')+'</div>'
+    +(a==="jus"?'<span class="bdg bdg-pd">✗ Faltó · avisó</span>':a?'<span class="bdg bdg-no">✗ Faltó</span>':'<span class="bdg bdg-si">✓ Presente</span>')+'</div>'}).join('');
+  showOverlay(mHdr("Lista · "+fmtDia(ds))+'<div class="modal-body" style="padding-bottom:4px"><div style="font-size:12px;color:var(--ink3)">Todos figuran presentes. Tocá a los que faltaron (un toque: faltó; dos: faltó con aviso).</div></div><div class="card" style="margin:0 12px">'+rows+'</div>'
     +'<div class="modal-body"><button class="btn btn-p" onclick="saveLista()">Guardar lista · '+n+'/'+t.j.length+' presentes</button></div>')}
-function togLista(id){var a=window._lista.aus;if(a[id])delete a[id];else a[id]=true;openLista(window._lista.fecha)}
+function togLista(id){var a=window._lista.aus;if(!a[id])a[id]="no";else if(a[id]==="no")a[id]="jus";else delete a[id];openLista(window._lista.fecha)}
 function saveLista(){var t=T(),L=window._lista;if(!L)return;var ds=L.fecha,e=entOn(t,ds)||{hora:"",lugar:""},li=entLista(t,ds);
-  var ids=t.j.map(function(j){return j.id}),resp={};ids.forEach(function(id){resp[id]=L.aus[id]?"no":"si"});
+  var ids=t.j.map(function(j){return j.id}),resp={};ids.forEach(function(id){resp[id]=L.aus[id]==="jus"?"jus":L.aus[id]?"no":"si"});
   if(li){li.jug=ids;li.resp=resp;li.lista=true;li.cerrado=true}
   else t.cv.push({id:Date.now(),tipo:"entrenamiento",rival:"Entrenamiento",fecha:ds,hora:e.hora,lugar:e.lugar,lim:"",can:false,jug:ids,resp:resp,man:{},late:{},fotos:[],chat:[],lista:true,cerrado:true});
   window._lista=null;closeOverlay();saveState();render();toast("✅ Lista guardada · "+ids.filter(function(i){return resp[i]==="si"}).length+" presentes")}
@@ -980,7 +1012,7 @@ function getAttDots(tid,jid){
     if(refMatch&&cv.fecha<=refMatch.fecha)return; // skip trainings before reference match
     var convoked=cv.jug.indexOf(jid)!==-1;
     var resp=cv.resp[jid];
-    ent.push({ok:convoked&&resp==="si"});
+    ent.push({ok:convoked&&resp==="si",jus:convoked&&resp==="jus"});
   });
 
   // Last 5 partidos (most recent last)
@@ -994,7 +1026,8 @@ function getAttDots(tid,jid){
   });
 
   // Overall stats
-  var totE=allEnt.length,okE=0,totP=allPartsL.length,okP=0;
+  // Faltas avisadas (jus) no cuentan en el total: no bajan el porcentaje
+  var totE=allEnt.filter(function(cv){return cv.resp[jid]!=="jus"}).length,okE=0,totP=allPartsL.length,okP=0;
   allEnt.forEach(function(cv){if(cv.jug.indexOf(jid)!==-1&&cv.resp[jid]==="si")okE++});
   allPartsL.forEach(function(cv){var k=keyOf(cv);if(cv.jug.indexOf(k)!==-1&&cv.resp[k]==="si")okP++});
   return{ent:ent,partidos:partidos,pctE:totE?Math.round(okE/totE*100):0,pctP:totP?Math.round(okP/totP*100):0,totalE:totE,totalP:totP,okE:okE,okP:okP};
@@ -1010,7 +1043,7 @@ function renderAttDots(tid,jid){
     h+='<div style="display:flex;flex-direction:column;align-items:center;gap:1px">';
     h+='<div class="att-dot-grp">';
     d.ent.forEach(function(e){
-      h+='<div class="att-d '+(e.ok?"si":"no-e")+'"></div>';
+      h+='<div class="att-d '+(e.ok?"si":e.jus?"jus":"no-e")+'"></div>';
     });
     h+='</div>';
     h+='<div style="font-size:11px;font-weight:700;color:var(--ink4);letter-spacing:.5px">ENT</div>';
@@ -1041,6 +1074,7 @@ function renderAttStats(tid){
   h+='<div class="att-legend">';
   h+='<span><span class="att-legend-dot" style="background:#22c55e;display:inline-block"></span> Asistió</span>';
   h+='<span><span class="att-legend-dot" style="background:#e5e7eb;display:inline-block"></span> No (entren.)</span>';
+  h+='<span><span class="att-legend-dot" style="background:#fcd34d;display:inline-block"></span> Avisó</span>';
   h+='<span><span class="att-legend-dot" style="background:#ef4444;display:inline-block"></span> No (partido)</span>';
   h+='<span><span class="att-legend-dot" style="background:none;border:1.5px solid #d1d5db;display:inline-block;width:7px;height:7px;border-radius:50%"></span> No conv.</span>';
   h+='</div>';
@@ -1220,7 +1254,7 @@ function setRole(r){
 ROLE=r;NAV=0;window._cpTabSet=false;window._dtTeamSelected=false;
 closeOverlay();applyTheme();render();saveState();}
 function showOverlay(html){document.getElementById("overlay-root").innerHTML='<div class="overlay" onclick="ovBgClose(event)"><div class="modal" onclick="stopProp(event)">'+html+'</div></div>'}
-function closeOverlay(){document.getElementById("overlay-root").innerHTML="";window._entEd=null}
+function closeOverlay(){document.getElementById("overlay-root").innerHTML="";window._entEd=null;window._eav=null}
 function ovBgClose(e){if(e.target===e.currentTarget)closeOverlay()}
 function stopProp(e){e.stopPropagation()}
 function showWiz(html){document.getElementById("wiz-root").innerHTML='<div class="wiz-overlay" onclick="wizBgClose(event)"><div class="wiz" onclick="stopProp(event)">'+html+'</div></div>'}
@@ -1582,7 +1616,7 @@ function rCoordCalendario(){
               +'<div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+cv.rival+'</div>'
               +'<div style="font-size:11px;color:var(--ink3);margin-top:1px">'+t.name+' · '+cv.hora+'hs · '+cv.lugar+'</div>'
             +'</div>'
-            +(cv.virtual?'<div style="text-align:right;flex-shrink:0;font-size:11px;font-weight:700;color:var(--ink3)">Van todos</div>'
+            +(cv.virtual?'<div style="text-align:right;flex-shrink:0;font-size:11px;font-weight:700;color:var(--ink3)">Van todos'+(function(){var n=entAvisos(t,cv.fecha).length;return n?'<div style="color:#9a7d0a">'+(n===1?'1 avisó':n+' avisaron')+'</div>':''})()+'</div>'
             :'<div style="text-align:right;flex-shrink:0">'
               +'<div style="font-size:12px;font-weight:800;color:'+(pct>=80?t.color:pct>=50?'#9a7d0a':'#e84040')+'">'+si+'/'+cv.jug.length+'</div>'
               +'<div style="font-size:11px;color:var(--ink4)">'+(cv.tipo==='entrenamiento'?'presentes':'conf.')+'</div>'
@@ -2564,7 +2598,10 @@ function rPadreHome(){
       +'<span style="color:#C8C8CE;font-size:22px;line-height:1;font-weight:300">›</span>'
       +'</div>';
 
-    if(t.ent&&t.ent.length)h+='<div style="padding:9px 16px;font-size:12px;color:var(--ink3);border-bottom:1px solid #F4F2EF">🏃 Entrenamientos: <b style="color:var(--ink2)">'+entTxt(t)+'</b> · van todos</div>';
+    if(t.ent&&t.ent.length){var noVa=entProx(t,14).filter(function(f){return entAviso(t,f.fecha,ch.jid)}).map(function(f){return fmtDia(f.fecha)});
+      h+='<div style="padding:9px 16px;font-size:12px;color:var(--ink3);border-bottom:1px solid #F4F2EF;display:flex;align-items:center;gap:8px"><div style="flex:1;min-width:0">🏃 Entrenamientos: <b style="color:var(--ink2)">'+entTxt(t)+'</b> · van todos'
+        +(noVa.length?'<div style="color:#9a7d0a;margin-top:3px">No va: '+noVa.join(', ')+'</div>':'')+'</div>'
+        +'<button class="btn-sm" onclick="event.stopPropagation();openEntAviso('+kid+')">'+(noVa.length?'Cambiar':'Avisar que no va')+'</button></div>'}
     if(cv){
       var cvIcon=cv.tipo==="gira"?"🚌":cv.tipo==="torneo"?"🏆":cv.tipo==="partido"?"⚽":"🏃";
 
@@ -3109,13 +3146,13 @@ localStorage.setItem(_SAVE_KEYS.role,ROLE);
 localStorage.setItem(_SAVE_KEYS.tid,String(TID));
 localStorage.setItem(_SAVE_KEYS.cid,String(CID));
 localStorage.setItem(_SAVE_KEYS.nav,String(NAV));
-localStorage.setItem("sq_version","26");
+localStorage.setItem("sq_version","27");
 }catch(e){console.warn("saveState failed",e);}}
 
 function loadState(){
 try{
-if(localStorage.getItem("sq_version")!=="26"){
-localStorage.clear();localStorage.setItem("sq_version","26");return false;}
+if(localStorage.getItem("sq_version")!=="27"){
+localStorage.clear();localStorage.setItem("sq_version","27");return false;}
 var t=localStorage.getItem(_SAVE_KEYS.teams);if(t)TEAMS=JSON.parse(t);
 var ch=localStorage.getItem(_SAVE_KEYS.children);if(ch)CHILDREN=JSON.parse(ch);
 var ac=localStorage.getItem(_SAVE_KEYS.accounts);if(ac)ACCOUNTS=JSON.parse(ac);

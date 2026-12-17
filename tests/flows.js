@@ -154,6 +154,35 @@ function check(name, cond, detail) {
   check('el padre ve el horario de entrenamientos', /Entrenamientos: Mar 18:00 \(Cancha 2\) · Jue 18:00 \(Cancha 2\) · Vie 19:00 \(Cancha 1\) · van todos/.test(await txt()));
   check('el padre no tiene SÍ/NO para entrenamientos', await E(() => !/Entrenamiento[\s\S]{0,60}Sí asiste/.test(document.getElementById('content').innerText)));
 
+  console.log('Aviso de ausencia a entrenamientos');
+  await fresh();
+  await E(() => { setRole('padre'); ACCT_ID = 1; CID = 1; navTo(0); });
+  check('el padre ve "Avisar que no va"', /Avisar que no va/.test(await txt()));
+  await clickText('content', 'Avisar que no va');
+  const modal = await E(() => document.getElementById('overlay-root').innerText.replace(/\s+/g, ' '));
+  check('el modal lista los entrenamientos de 2 semanas', /Mar 17\/11[\s\S]*Jue 19\/11[\s\S]*Mar 24\/11[\s\S]*Jue 26\/11/.test(modal), modal.slice(0, 200));
+  await E(() => { window._eav.no['2026-11-17'] = true; window._eav.mot = 'turno médico'; saveEntAviso(); });
+  check('el aviso queda guardado con motivo', await E(() => { const a = entAviso(gT(1), '2026-11-17', 7); return a && a.motivo === 'turno médico' && a.name === 'Florencia Paz'; }));
+  check('alerta al DT', await E(() => /Florencia avisó que Mateo no va al entrenamiento del Mar 17\/11 · turno médico · aviso a Gustavo Ferrari/.test(ALERTS[0].msg)), await E(() => ALERTS[0].msg));
+  check('el padre ve "No va: Mar 17/11"', /No va: Mar 17\/11[\s\S]*Cambiar/.test(await txt()));
+  await E(() => { setRole('dt'); TID = 1; navTo(0); });
+  check('la tarjeta del DT muestra el aviso', /1 avisó que no va: Mateo \(turno médico\)/.test(await txt()), (await txt()).match(/Entrenamientos[\s\S]{0,220}/i));
+  await E(() => { setRole('padre'); ACCT_ID = 1; CID = 1; navTo(0); openEntAviso(1); window._eav.no['2026-11-17'] = false; saveEntAviso(); });
+  check('deshacer el aviso lo borra', await E(() => entAviso(gT(1), '2026-11-17', 7) === null));
+  // Lista de un día con aviso: arranca como "avisó" y no baja el porcentaje
+  await E(() => { setEntAviso(gT(1), '2026-11-17', 7, 'viaje', gAcct(1)); setEntAviso(gT(1), '2026-11-17', 10, '', gAcct(1)); });
+  // Llega el martes 17: el DT toma lista
+  await E(() => { TODAY = '2026-11-17'; setRole('dt'); TID = 1; navTo(0); openLista('2026-11-17'); });
+  const lst = await E(() => document.getElementById('overlay-root').innerText.replace(/\s+/g, ' '));
+  check('en la lista, los que avisaron arrancan "Faltó · avisó"', /Mateo Paz Avisó Florencia · viaje ✗ Faltó · avisó/.test(lst) && /Simón Aguirre Avisó Florencia ✗ Faltó · avisó/.test(lst), lst.slice(0, 400));
+  const pctAntes = await E(() => ({ m: getAttDots(1, 7), s: getAttDots(1, 2) }));
+  await E(() => { togLista(2); saveLista(); });
+  const pctDesp = await E(() => ({ m: getAttDots(1, 7), s: getAttDots(1, 2), r7: entLista(T(), '2026-11-17').resp[7], r2: entLista(T(), '2026-11-17').resp[2] }));
+  check('al guardar, la falta avisada queda como justificada', pctDesp.r7 === 'jus' && pctDesp.r2 === 'no', pctDesp);
+  check('la falta avisada no baja el porcentaje', pctDesp.m.pctE >= pctAntes.m.pctE && pctDesp.m.totalE === pctAntes.m.totalE, { antes: pctAntes.m, despues: pctDesp.m });
+  check('la falta sin aviso sí lo baja', pctDesp.s.pctE < pctAntes.s.pctE, { antes: pctAntes.s.pctE, despues: pctDesp.s.pctE });
+  check('la falta avisada se dibuja distinta ("jus")', await E(() => /att-d jus/.test(renderAttDots(1, 7))));
+
   console.log('Zona horaria de Buenos Aires');
   {
     const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'America/Argentina/Buenos_Aires' });
