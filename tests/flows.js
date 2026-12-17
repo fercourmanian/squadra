@@ -12,7 +12,8 @@ function check(name, cond, detail) {
 
 (async () => {
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  // SQ_TZ permite correr todo con otra zona horaria (ej: America/Argentina/Buenos_Aires)
+  const ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, process.env.SQ_TZ ? { timezoneId: process.env.SQ_TZ } : {}));
   await ctx.route(/^https?:/, r => r.abort());
   const page = await ctx.newPage();
   let errs = [];
@@ -129,6 +130,40 @@ function check(name, cond, detail) {
   check('pasa a "0 de 9 · faltan 9"', /0 de 9 ⚠ Faltan 9/.test(await txt()));
   await E(() => { setRole('padre'); ACCT_ID = 1; CID = 1; navTo(0); });
   check('el padre ve la convocatoria recién convocada', /Club Coordinado/.test(await txt()));
+
+  console.log('Entrenamientos fijos con lista');
+  await fresh();
+  await E(() => { setRole('dt'); });
+  check('el asistente ya no ofrece Entrenamiento', await E(() => { openWz(null, null); const t = document.getElementById('wiz-root').innerText; closeWiz(); return /Partido/.test(t) && !/Entrenamiento/.test(t); }));
+  check('Inicio del DT: horario fijo y lista del último entrenamiento', /Entrenamientos · van todos[\s\S]*Mar y Jue 18:00 · Cancha 2[\s\S]*Próximo: Mar 17\/11[\s\S]*Lista del Jue 12\/11: 11\/12 presentes/i.test(await txt()), (await txt()).match(/Entrenamientos[\s\S]{0,160}/));
+  const asisAntes = await E(() => getAttDots(1, 3).okE);
+  await E(() => { openLista('2026-11-12'); });
+  check('la lista arranca con la que ya estaba (1 ausente)', /11\/12 presentes/.test(await E(() => document.getElementById('overlay-root').innerText)));
+  await E(() => { togLista(3); saveLista(); });
+  check('marcar a Valentino como ausente guarda la lista', await E(() => entLista(T(), '2026-11-12').resp[3] === 'no'));
+  check('la asistencia del chico baja', await E(() => getAttDots(1, 3).okE) === asisAntes - 1);
+  check('los entrenamientos no aparecen como convocatoria activa', await E(() => { const c = actCV(1); return !c || c.tipo !== 'entrenamiento'; }));
+  // Editar horario: agregar el viernes
+  await E(() => { openEntEditor(); window._entEd.push({ dia: 5, hora: '19:00', lugar: 'Cancha 1' }); saveEnt(); });
+  check('editar horario: agrega Vie 19:00', await E(() => entTxt(T())) === 'Mar 18:00 (Cancha 2) · Jue 18:00 (Cancha 2) · Vie 19:00 (Cancha 1)');
+  check('hoy (viernes) falta tomar la lista', /Falta la lista[\s\S]*entrenamiento de hoy[\s\S]*Tomar lista/.test(await txt()));
+  await E(() => { setRole('coord'); navTo(2); });
+  check('Calendario: entrenamiento del horario con "Van todos", sin "conf."', await E(() => { const t = document.getElementById('content').innerText; return /Entrenamiento[\s\S]{0,80}Van todos/.test(t); }));
+  check('Calendario: entrenamiento con lista muestra presentes', /presentes/.test(await txt()));
+  await E(() => { setRole('padre'); ACCT_ID = 1; CID = 1; navTo(0); });
+  check('el padre ve el horario de entrenamientos', /Entrenamientos: Mar 18:00 \(Cancha 2\) · Jue 18:00 \(Cancha 2\) · Vie 19:00 \(Cancha 1\) · van todos/.test(await txt()));
+  check('el padre no tiene SÍ/NO para entrenamientos', await E(() => !/Entrenamiento[\s\S]{0,60}Sí asiste/.test(document.getElementById('content').innerText)));
+
+  console.log('Zona horaria de Buenos Aires');
+  {
+    const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'America/Argentina/Buenos_Aires' });
+    await ctx2.route(/^https?:/, r => r.abort());
+    const p2 = await ctx2.newPage();
+    await p2.goto(FILE); await p2.evaluate(() => localStorage.clear()); await p2.goto(FILE); await p2.waitForTimeout(150);
+    const r = await p2.evaluate(() => { setRole('coord'); navTo(2); const t = document.getElementById('content').innerText; return { mar: /Mar 10 Nov[\s\S]{0,200}Entrenamiento/.test(t), jue: /Jue 12 Nov[\s\S]{0,200}Entrenamiento/.test(t), next: nextEnt(gT(1)).fecha }; });
+    check('entrenamientos en Mar y Jue también con hora argentina', r.mar && r.jue && r.next === '2026-11-17', r);
+    await ctx2.close();
+  }
 
   console.log('Padre: sub-pestaña');
   await fresh();
