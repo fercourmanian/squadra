@@ -903,6 +903,12 @@ function getAttDots(tid,jid){
   var all=pastCVs(tid);
   var allParts=all.filter(function(cv){return cv.tipo==="partido"||cv.tipo==="gira"});
   var allEnt=all.filter(function(cv){return cv.tipo==="entrenamiento"});
+  // Partidos jugados a préstamo en otros equipos de la misma categoría (id negativo)
+  var g=gid(tid,jid),loans=[],own=gT(tid);
+  TEAMS.forEach(function(t2){if(t2.id===own.id||t2.cat!==own.cat)return;
+    pastCVs(t2.id).forEach(function(cv){if((cv.tipo==="partido"||cv.tipo==="gira")&&cv.jug.indexOf(g)!==-1)loans.push(cv)})});
+  var keyOf=function(cv){return loans.indexOf(cv)!==-1?g:jid};
+  var allPartsL=allParts.concat(loans).sort(function(a,b){return a.fecha<b.fecha?-1:a.fecha>b.fecha?1:0});
 
   // Entrenamientos since last COMPLETED match
   // "Last completed match" = second-to-last partido if the last one is today, otherwise last partido
@@ -921,17 +927,18 @@ function getAttDots(tid,jid){
 
   // Last 5 partidos (most recent last)
   var partidos=[];
-  var last5=allParts.slice(-5);
+  var last5=allPartsL.slice(-5);
   last5.forEach(function(cv){
-    var convoked=cv.jug.indexOf(jid)!==-1;
-    var resp=cv.resp[jid];
-    partidos.push({convoked:convoked,ok:convoked&&resp==="si"});
+    var k=keyOf(cv);
+    var convoked=cv.jug.indexOf(k)!==-1;
+    var resp=cv.resp[k];
+    partidos.push({convoked:convoked,ok:convoked&&resp==="si",prest:k!==jid});
   });
 
   // Overall stats
-  var totE=allEnt.length,okE=0,totP=allParts.length,okP=0;
+  var totE=allEnt.length,okE=0,totP=allPartsL.length,okP=0;
   allEnt.forEach(function(cv){if(cv.jug.indexOf(jid)!==-1&&cv.resp[jid]==="si")okE++});
-  allParts.forEach(function(cv){if(cv.jug.indexOf(jid)!==-1&&cv.resp[jid]==="si")okP++});
+  allPartsL.forEach(function(cv){var k=keyOf(cv);if(cv.jug.indexOf(k)!==-1&&cv.resp[k]==="si")okP++});
   return{ent:ent,partidos:partidos,pctE:totE?Math.round(okE/totE*100):0,pctP:totP?Math.round(okP/totP*100):0,totalE:totE,totalP:totP,okE:okE,okP:okP};
 }
 
@@ -1164,6 +1171,8 @@ function wizBgClose(e){if(e.target===e.currentTarget)closeWiz()}
 function mHdr(title){return'<div class="modal-hdr"><div class="modal-title">'+title+'</div><button class="modal-close" onclick="closeOverlay()">✕</button></div>'}
 
 function render(){
+if(ROLE==="padre"&&NAV===1&&window._lastNav!==1)_pTabCid={};
+window._lastNav=NAV;
 scheduleSave();
 var c=document.getElementById("content");if(!c)return;
 if(ROLE==="coord"){
@@ -3802,40 +3811,6 @@ var p=gd.partidos[pi];if(!p)return;
 if(!confirm("¿Cerrar y guardar en historial?"))return;
 autoSaveToHist(t.id,cv,p.rival||cv.rival,p.res.us,p.res.them,p.res.ev||[]);
 toast("Guardado en historial");}
-
-function wS5gira(){
-var d=_WZ.data;if(!d.gDias)d.gDias=[];
-var start=new Date(d.fecha),end=new Date(d.fechaFin||d.fecha);
-var existing={};d.gDias.forEach(function(gd){existing[gd.fecha]=gd;});
-var newDays=[];var cur=new Date(start);
-while(cur<=end){
-var ds=cur.toISOString().split("T")[0];
-newDays.push(existing[ds]||{fecha:ds,partidos:[]});
-cur.setDate(cur.getDate()+1);}
-d.gDias=newDays;
-var mn=["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
-var dn=["Dom","Lun","Mar","Mie","Jue","Vie","Sab"];
-var h='<div style="font-size:12px;color:var(--ink3);margin-bottom:13px">Agrega partidos por dia. Podes hacerlo despues.</div>';
-d.gDias.forEach(function(gd,di){
-var dt=new Date(gd.fecha+"T12:00:00");
-h+='<div style="margin-bottom:13px">';
-h+='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:7px">';
-h+='<div style="font-size:13px;font-weight:700">'+dn[dt.getDay()]+" "+dt.getDate()+" "+mn[dt.getMonth()]+'</div>';
-h+='<button class="btn-sm" onclick="_WZ.data.gDias['+di+'].partidos.push({id:Date.now(),rival:\'\',hora:\'09:00\',cancha:\'\',res:{us:0,them:0,ev:[]}});renderWz()">+ Partido</button>';
-h+='</div>';
-if(!gd.partidos.length){h+='<div style="font-size:11px;color:var(--ink4);font-style:italic">Sin partidos.</div>';}
-gd.partidos.forEach(function(p,pi){
-h+='<div style="background:#f8f8f8;border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:6px">';
-h+='<div style="display:grid;grid-template-columns:1fr auto;gap:7px;margin-bottom:7px">';
-h+='<input class="inp" style="margin:0" placeholder="Rival" value="'+p.rival+'" oninput="_WZ.data.gDias['+di+'].partidos['+pi+'].rival=this.value">';
-h+='<button onclick="_WZ.data.gDias['+di+'].partidos.splice('+pi+',1);renderWz()" style="background:none;border:none;color:#e84040;cursor:pointer;font-size:16px;padding:0 5px">X</button>';
-h+='</div>';
-h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:7px">';
-h+='<input type="time" class="inp" style="margin:0" value="'+p.hora+'" onchange="_WZ.data.gDias['+di+'].partidos['+pi+'].hora=this.value">';
-h+='<input class="inp" style="margin:0" placeholder="Cancha" value="'+p.cancha+'" oninput="_WZ.data.gDias['+di+'].partidos['+pi+'].cancha=this.value">';
-h+='</div></div>';});
-h+='</div>';});
-return h;}
 
 function shareConv(cvid,tid){
 var t=gT(tid||TID),cv=fCV(tid||TID,cvid);if(!cv)return;
