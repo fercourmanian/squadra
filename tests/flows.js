@@ -131,6 +131,22 @@ function check(name, cond, detail) {
   await E(() => { setRole('padre'); ACCT_ID = 1; CID = 1; navTo(0); });
   check('el padre ve la convocatoria recién convocada', /Club Coordinado/.test(await txt()));
 
+  console.log('Motivo del "No puede" en partidos');
+  await fresh();
+  await E(() => { setRole('padre'); ACCT_ID = 1; CID = 1; navTo(0); });
+  check('sin responder no hay campo de motivo', await E(() => !document.querySelector('#content [aria-label="Motivo de la ausencia"]')));
+  await clickText('content', 'No puede', '^qRsvp\\(1');
+  check('al tocar "No puede" aparece el motivo opcional', await E(() => !!document.querySelector('#content [aria-label="Motivo de la ausencia"]')));
+  await E(() => { const i = document.querySelector('#content [aria-label="Motivo de la ausencia"]'); i.value = 'turno médico'; i.dispatchEvent(new Event('change')); });
+  check('el motivo queda guardado y llega al DT', await E(() => fCV(1, 1).mot[7] === 'turno médico' && /Florencia: Mateo no puede ir a vs\. Deportivo La Loma · turno médico/.test(ALERTS[0].msg)), await E(() => ALERTS[0].msg));
+  await E(() => { navTo(1); });
+  check('en Convocatoria el padre ve su motivo', await E(() => document.querySelector('#content [aria-label="Motivo de la ausencia"]').value === 'turno médico'));
+  await E(() => { setRole('dt'); TID = 1; navTo(1); });
+  check('el DT ve el motivo en "No pueden"', /Mateo Paz Mediocampo turno médico ✗ NO/.test(await txt()), (await txt()).match(/No pueden[\s\S]{0,140}/));
+  await E(() => { setRole('padre'); ACCT_ID = 1; CID = 1; navTo(0); });
+  await clickText('content', 'Sí asiste', '^qRsvp\\(1');
+  check('si cambia a "Sí asiste" el motivo se borra', await E(() => !(fCV(1, 1).mot && fCV(1, 1).mot[7])));
+
   console.log('Falta convocar con otra convocatoria antes');
   await fresh();
   await E(() => { setRole('coord'); TID = 1; openWz(null, null, true); });

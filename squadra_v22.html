@@ -1125,13 +1125,20 @@ function cp(txt,bid){
   if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(ok,legacy)}else legacy();
 }
 
+// Motivo opcional del "No puede" (cv.mot[jid]); lo ve solo el DT
+function motField(tid,cv,jid){var v=cv.mot&&cv.mot[jid]?cv.mot[jid]:"";
+  return'<div style="padding:8px 16px 10px" onclick="event.stopPropagation()"><input class="inp" style="margin:0" aria-label="Motivo de la ausencia" placeholder="Motivo (opcional, lo ve solo el DT): turno médico, viaje…" value="'+v.replace(/"/g,'&quot;')+'" onchange="setMotivo('+tid+','+cv.id+','+jid+',this.value)"></div>'}
+function setMotivo(tid,cvid,jid,v){var cv=fCV(tid,cvid);if(!cv)return;if(!cv.mot)cv.mot={};v=(v||"").trim();var prev=cv.mot[jid]||"";
+  if(v)cv.mot[jid]=v;else delete cv.mot[jid];
+  if(v&&v!==prev){var t=gT(tid),j=fJ(tid,jid),a=gAcct(ACCT_ID);ALERTS.unshift({id:Date.now()+Math.random(),tipo:"rsvp",msg:a.name.split(" ")[0]+": "+(j?j.n.split(" ")[0]:"un jugador")+" no puede ir a "+cv.rival+" · "+v,f:"Ahora",read:false})}
+  saveState();toast(v?"✅ Motivo enviado al DT":"Motivo borrado")}
 function recordRsvp(cv,jid,resp,acct){
   if(!cv.rsvpLog)cv.rsvpLog={};if(!cv.rsvpLog[jid])cv.rsvpLog[jid]=[];
   cv.rsvpLog[jid]=cv.rsvpLog[jid].filter(function(e){return e.aid!==acct.id});
   var now=new Date();var days=["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
   var t=days[now.getDay()]+" "+(now.getHours()<10?"0":"")+now.getHours()+":"+(now.getMinutes()<10?"0":"")+now.getMinutes();
   cv.rsvpLog[jid].push({aid:acct.id,name:acct.name,rel:acct.rel,resp:resp,t:t});
-  cv.resp[jid]=resp;if(!cv.man)cv.man={};if(!cv.late)cv.late={};
+  cv.resp[jid]=resp;if(resp!=="no"&&cv.mot)delete cv.mot[jid];if(!cv.man)cv.man={};if(!cv.late)cv.late={};
   if(afLimit(cv)){cv.late[jid]=true;delete cv.man[jid]}else{cv.man[jid]=true;delete cv.late[jid]}
   if(SB_MODE&&cv._uuid){sbSaveConvPlayer(cv._uuid,toUuid(jid),resp)}
 }
@@ -1915,6 +1922,7 @@ function rDTConvs(){
         +'<div style="flex:1;min-width:0;margin-left:2px">'
           +'<div class="pl-name">'+j.n+'</div>'
           +'<div class="pl-sub">'+j.p+prestBdg(j)+'</div>'
+          +(r==="no"&&cv.mot&&cv.mot[jid]?'<div style="font-size:11px;color:#c0392b;margin-top:1px">'+cv.mot[jid]+'</div>':'')
         +'</div>'
         +'<div style="display:flex;align-items:center;gap:3px">'
         +(r==="si"?'<span class="bdg bdg-si">✓ SÍ</span>':r==="no"?'<span class="bdg bdg-no">✗ NO</span>':'<span class="bdg bdg-pd">? PEND</span>')
@@ -2642,7 +2650,7 @@ function rPadreHome(){
         h+='<div class="p-confirmed" style="background:#FFF1F2;border-bottom-color:#FECDD3">'
           +'<div class="p-confirmed-ic" style="background:#F43F5E"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"><path d="M1 1l10 10M11 1L1 11"/></svg></div>'
           +'<span style="font-size:13px;font-weight:600;color:#BE123C">No va a asistir</span>'
-          +'</div>';
+          +'</div>'+motField(t.id,cv,ch.jid);
       } else {
         h+='<div class="p-confirmed" style="background:#FEFCE8;border-bottom-color:#FEF08A">'
           +'<div class="p-confirmed-ic" style="background:#EAB308;font-size:11px">⏳</div>'
@@ -2687,7 +2695,7 @@ function rLoanCards(ch){var h="";loanCVs(ch).forEach(function(o){var cv=o.cv,t=o
    +'<span style="font-family:var(--f-mono);font-size:11px;color:var(--ink3)">'+fmt(cv.fecha)+' · '+(citOf(cv)?'citados '+citOf(cv)+' · ':'')+cv.hora+'hs · '+cv.lugar+'</span></div></div>'
    +'<div class="rsvp-bar" style="border-top:none;padding:4px 16px 14px">'
    +'<button class="rsvp-btn rsvp-si'+(r==="si"?" on":"")+'" onclick="loanRsvp('+t.id+','+cv.id+','+o.g+',\'si\',event)">✓ Sí asiste</button>'
-   +'<button class="rsvp-btn rsvp-no'+(r==="no"?" on":"")+'" onclick="loanRsvp('+t.id+','+cv.id+','+o.g+',\'no\',event)">✗ No puede</button></div></div>'});return h}
+   +'<button class="rsvp-btn rsvp-no'+(r==="no"?" on":"")+'" onclick="loanRsvp('+t.id+','+cv.id+','+o.g+',\'no\',event)">✗ No puede</button></div>'+(r==="no"?motField(t.id,cv,o.g):'')+'</div>'});return h}
 function qRsvp(kid,r,e){
   e.stopPropagation();
   var ch=gCh(kid);var t=gT(ch.tid);
@@ -2780,7 +2788,7 @@ function rPConvTab(ch,t,cv){
     +'<div style="display:flex;gap:9px;margin-bottom:8px">'
     +'<button class="rsvp-btn rsvp-si'+(r==="si"?" on":"")+'" onclick="pRsvp(\'si\')">✓ SÍ ASISTE</button>'
     +'<button class="rsvp-btn rsvp-no'+(r==="no"?" on":"")+'" onclick="pRsvp(\'no\')">✗ NO PUEDE</button>'
-    +'</div>';
+    +'</div>'+(r==="no"?motField(t.id,cv,ch.jid).replace('padding:8px 16px 10px','padding:0 0 10px'):'');
   if(r!=="pendiente")h+='<div style="text-align:center;font-size:12px;color:var(--ink4);margin-bottom:10px">Toca para cambiar</div>';
   
   var others=cv.rsvpLog&&cv.rsvpLog[ch.jid]?cv.rsvpLog[ch.jid].filter(function(e){return e.aid!==ACCT_ID}):[];
