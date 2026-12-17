@@ -854,7 +854,7 @@ function cvCount(cv){var c={si:0,no:0,pd:0};cv.jug.forEach(function(id){var r=cv
 function matchCV(tmid){var t=gT(tmid||TID),best=null;for(var i=0;i<t.cv.length;i++){var c=t.cv[i];if(c.can||c.cerrado||c.fecha<TODAY||c.tipo==="entrenamiento")continue;if(!best||c.fecha<best.fecha||(c.fecha===best.fecha&&(c.hora||"")<(best.hora||"")))best=c}return best}
 // Equipos del DT actual (el DT principal del equipo activo)
 function myTeams(){var t=T();var sid=t.staff[0]?t.staff[0].sid:null;var a=TEAMS.filter(function(x){return x.staff.some(function(s){return s.sid===sid})});return a.length?a:[t]}
-function faltanTxt(t){var cv=matchCV(t.id);if(!cv)return"Sin convocatoria";var c=cvCount(cv),m=minConf(t);return c.si>=m?"Listo · "+c.si+"/"+m:c.si+"/"+m+" · faltan "+(m-c.si)}
+function faltanTxt(t){var cv=matchCV(t.id);if(!cv)return"Sin convocatoria";if(cv.porConvocar)return"📋 Falta convocar";var c=cvCount(cv),m=minConf(t);return c.si>=m?"Listo · "+c.si+"/"+m:c.si+"/"+m+" · faltan "+(m-c.si)}
 function remindPend(cvid){var t=T(),cv=fCV(TID,cvid);if(!cv)return;
 var pend=cv.jug.filter(function(id){return(cv.resp[id]||"pendiente")==="pendiente"}).map(function(id){return fJ(TID,id)}).filter(Boolean);
 if(!pend.length){toast("No hay pendientes");return}
@@ -869,6 +869,12 @@ function horaTile(cv,ico){var c=citOf(cv);if(!c)return'<div class="hero-meta-ite
 return'<div class="hero-meta-item"><div class="hero-meta-lbl">Citación · '+(cv.tipo==="partido"?"Partido":"Inicio")+'</div><div class="hero-meta-val">'+(ico?'⏰ ':'')+c+' · '+cv.hora+'hs</div></div>'}
 function minField(id,t,fmt){var def=fmtMin(fmt||(t?t.fmt:"8v8"));return'<div class="inp-lbl">Mínimo de confirmados</div><input id="'+id+'" class="inp" type="number" min="1" max="30" inputmode="numeric" placeholder="'+def+'" value="'+(t&&t.minConf?t.minConf:"")+'"><div style="font-size:11px;color:var(--ink3);margin:-4px 0 10px">Con menos, el equipo figura como corto. Vacío = '+def+' (lo que pide el formato).</div>'}
 function readMin(id){var e=document.getElementById(id);if(!e)return undefined;var v=parseInt(e.value,10);return v>0?v:null}
+function porConvCard(cv,extra){return'<div class="card card-p" style="margin:'+(extra||'0 0 14px')+';border:2px solid #fdba74;background:#fff7ed">'
+  +'<div style="font-size:12px;font-weight:800;color:#c2410c;margin-bottom:4px">📋 Falta convocar</div>'
+  +'<div style="font-size:16px;font-weight:800;color:var(--ink)">'+cv.rival+'</div>'
+  +'<div style="font-size:12px;color:var(--ink3);margin:3px 0 8px">'+fmt(cv.fecha)+' · '+horaTxt(cv)+' · '+cv.lugar+'</div>'
+  +'<div style="font-size:12px;color:var(--ink2);margin-bottom:10px">Lo creó el coordinador. Elegí a los jugadores y después compartilo con las familias.</div>'
+  +'<button class="btn btn-p" onclick="openConvocar('+cv.id+')">Convocar jugadores</button></div>'}
 function fCV(tmid,cvid){var t=gT(tmid);for(var i=0;i<t.cv.length;i++)if(t.cv[i].id===cvid)return t.cv[i];return null}
 // Convocatoria activa: la de hoy o la proxima por fecha/hora (no cancelada). Con jid, solo las que incluyen a ese jugador.
 function actCV(tmid,jid){var t=gT(tmid||TID),best=null;for(var i=0;i<t.cv.length;i++){var c=t.cv[i];if(c.can||c.cerrado||c.fecha<TODAY)continue;if(jid!==undefined&&c.jug.indexOf(jid)===-1)continue;if(!best||c.fecha<best.fecha||(c.fecha===best.fecha&&(c.hora||"")<(best.hora||"")))best=c}return best}
@@ -1201,6 +1207,7 @@ function fmtMin(fmt){
 function teamStatus(t){
   var cv=matchCV(t.id);
   if(!cv)return"sin_conv";
+  if(cv.porConvocar)return"por_convocar";
   var si=cvCount(cv).si;
   var min=minConf(t);
   return si>=min?"listo":"corto";
@@ -1462,7 +1469,7 @@ function rCoordCalendario(){
     +'<div style="font-size:15px;font-weight:800;color:var(--ink)">'+dayNames[0]+' '+days[0].getDate()+' — '+dayNames[6]+' '+days[6].getDate()+' '+monthNames[days[0].getMonth()]+'</div>'
     +'<div style="font-size:11px;color:var(--ink3);margin-top:1px">Semana actual · '+Object.keys(evByDate).length+' eventos</div>'
     +'</div>'
-    +'<button class="btn-sm" onclick="openCoordWz()">+ Convocar</button>'
+    +'<button class="btn-sm" onclick="openCoordWz()">+ Crear partido</button>'
     +'</div>';
 
   
@@ -1531,7 +1538,6 @@ function rCoordCalendario(){
           +'</div>'
           +'<div class="act-bar" style="padding:7px 10px">'
           +'<button class="btn-sm" onclick="jumpDT('+t.id+')">👤 Ver DT</button>'
-          +'<button class="btn-sm" onclick="openShare('+cv.id+','+t.id+')">📲 Invitar</button>'
           +(cv.fecha===TODAY?'<span class="bdg bdg-hoy" style="align-self:center">HOY</span>':'')
           +'</div>'
           +'</div>'
@@ -1596,20 +1602,20 @@ function openCoordConvsModal(){
       +'</div>'
   });
   rows+='</div>';
-  showOverlay(mHdr('📋 Todas las convocatorias')+'<div class="modal-body">'+rows+'<button class="btn btn-p" style="margin-top:10px" onclick="closeOverlay();openCoordWz()">+ Nueva</button></div>')
+  showOverlay(mHdr('📋 Todas las convocatorias')+'<div class="modal-body">'+rows+'<button class="btn btn-p" style="margin-top:10px" onclick="closeOverlay();openCoordWz()">+ Crear partido</button></div>')
 }
 
 function openCoordWz(){
 
   var h='<div class="card">';
   TEAMS.forEach(function(t){
-    h+='<div class="card-row" style="cursor:pointer" onclick="TID='+t.id+';closeOverlay();openWz(null,null)">'
+    h+='<div class="card-row" style="cursor:pointer" onclick="TID='+t.id+';closeOverlay();openWz(null,null,true)">'
       +'<div class="team-dot" style="background:'+t.color+'">'+tIni(t)+'</div>'
       +'<div style="flex:1;margin-left:8px"><div style="font-size:13px;font-weight:600">'+t.name+'</div><div style="font-size:11px;color:var(--ink3)">'+t.cat+' '+t.anio+'</div></div>'
       +'<span style="font-size:14px;color:var(--ink4)">›</span></div>'
   });
   h+='</div>';
-  showOverlay(mHdr('¿Para qué equipo?')+'<div class="modal-body">'+h+'</div>')
+  showOverlay(mHdr('Crear partido · ¿para qué equipo?')+'<div class="modal-body">'+h+'</div>')
 }
 
 function rCoordPerfil(){
@@ -1695,7 +1701,8 @@ function rDTHome(){
   // Season stats
   // Proxima convocatoria (reemplaza Victorias/Empates/Derrotas: en Promocionales importa quien va)
   var ncv=actCV();
-  if(ncv){
+  if(ncv&&ncv.porConvocar){h+=porConvCard(ncv);}
+  else if(ncv){
     var nc=cvCount(ncv),nm=minConf(t),isM=ncv.tipo!=="entrenamiento",nok=!isM||nc.si>=nm;
     h+='<div class="card" style="margin-bottom:14px;cursor:pointer" onclick="navTo(1)">'
       +'<div class="card-row" style="align-items:flex-start;gap:10px">'
@@ -1745,7 +1752,8 @@ function rDTConvs(){
   var cv=actCV();
 
   // Active convocation detail at top
-  if(cv){
+  if(cv&&cv.porConvocar){h+=porConvCard(cv,'0 0 14px');}
+  else if(cv){
     var si=0,no=0,pd=0;cv.jug.forEach(function(id){var r=cv.resp[id]||"pendiente";if(r==="si")si++;else if(r==="no")no++;else pd++});
     var tot=cv.jug.length;var pct=tot?Math.round(si/tot*100):0;
     var afl=afLimit(cv);var isToday=cv.fecha===TODAY;
@@ -1996,6 +2004,7 @@ function shareWA(){var ta=document.getElementById("wa-txt");if(!ta)return;window
 function rDTMatch(){
 var cv=matchCV();
 if(!cv)return '<div class="sec"><div class="empty" style="padding:24px 20px"><div class="ei">&#x26BD;</div><div class="et">Sin partidos próximos</div></div><div class="slbl">Anteriores</div>'+rHistList(TID)+'</div>';
+if(cv.porConvocar)return '<div class="sec">'+porConvCard(cv)+'</div>';
 if(cv.tipo==='gira'||cv.tipo==='torneo')return rDTMatchGira(cv);
 var cc=cv.jug.filter(function(id){return cv.resp[id]==='si';});
 var subs=['presentes','form','partido','hist'];
@@ -2318,27 +2327,30 @@ function openSettings(){
 }
 function saveSettings(){var t=T();var n=document.getElementById("cfg-name"),c=document.getElementById("cfg-cat"),a=document.getElementById("cfg-anio");if(n)t.name=n.value;if(c)t.cat=c.value;if(a)t.anio=a.value;var mn=readMin("cfg-min");if(mn!==undefined){if(mn)t.minConf=mn;else delete t.minConf}if(SB_MODE)sbSaveTeam(t);applyTheme();render();closeOverlay();toast("✅ Guardado")}
 
-function openWz(eid,did){
+function openWz(eid,did,coord){
   var d=new Date();var nw=new Date(d);var lm=new Date(d);nw.setDate(d.getDate()+7);lm.setDate(d.getDate()+5);
   _WZ={active:true,step:1,eid:eid,did:did,data:{tipo:"partido",rival:"",fecha:nw.toISOString().split("T")[0],hora:"10:00",lugar:"",lim:lm.toISOString().split("T")[0],jug:{},esp:{entrada:"gratis",entradaMonto:"",estac:"no",estacMonto:""},log:{enc:"",henc:"07:30",trans:"",alm:"",costo:""},torneo_id:null}};
   if(eid){var cv=fCV(TID,eid);if(cv){_WZ.data={tipo:cv.tipo,rival:cv.rival,fecha:cv.fecha,hora:cv.hora,lugar:cv.lugar,lim:cv.lim,jug:{},esp:cv.esp?JSON.parse(JSON.stringify(cv.esp)):{entrada:"gratis",entradaMonto:"",estac:"no",estacMonto:""},log:cv.logistica?JSON.parse(JSON.stringify(cv.logistica)):{enc:"",henc:"07:30",trans:"",alm:"",costo:""}};cv.jug.forEach(function(i){_WZ.data.jug[i]=true})}}
   else if(did){var cv=fCV(TID,did);if(cv){_WZ.data={tipo:cv.tipo,rival:cv.rival+" (copia)",fecha:nw.toISOString().split("T")[0],hora:cv.hora,lugar:cv.lugar,lim:lm.toISOString().split("T")[0],jug:{},esp:cv.esp?JSON.parse(JSON.stringify(cv.esp)):{entrada:"gratis",entradaMonto:"",estac:"no",estacMonto:""},log:cv.logistica?JSON.parse(JSON.stringify(cv.logistica)):{enc:"",henc:"07:30",trans:"",alm:"",costo:""}};cv.jug.forEach(function(i){_WZ.data.jug[i]=true})}}
+  _WZ.coord=!!coord;
   window._wzPrevJug=null;if(eid){var _ec=fCV(TID,eid);if(_ec){if(_ec.cit)_WZ.data.cit=_ec.cit;window._wzPrevJug=_ec.jug.slice()}}
   renderWz()
 }
+// Pasos del asistente: el coordinador no elige jugadores (eso lo hace el DT)
+function wzSteps(){var s=[1,2];if(!_WZ.coord)s.push(3);if(_WZ.data.tipo==="torneo"||_WZ.data.tipo==="gira")s.push(4);return s}
 function renderWz(){
-  var maxS=(_WZ.data.tipo==="torneo"||_WZ.data.tipo==="gira")?4:3;
-  var bars="";for(var i=1;i<=maxS;i++)bars+='<div class="wiz-step'+(i<_WZ.step?" done":i===_WZ.step?" act":"")+'"></div>';
+  var st=wzSteps(),si=st.indexOf(_WZ.step);
+  var bars="";st.forEach(function(x,i){bars+='<div class="wiz-step'+(i<si?" done":i===si?" act":"")+'"></div>'});
   var titles=["","Tipo","Cuándo y dónde","Jugadores","Logística"];
   var body=_WZ.step===1?wS1():_WZ.step===2?wS2():_WZ.step===3?wS3():wS4();
   var canNext=_WZ.step===3?Object.keys(_WZ.data.jug).length>0:true;
-  var isLast=_WZ.step===maxS;
+  var isLast=si===st.length-1;
   showWiz('<div class="wiz-hdr"><div style="font-size:15px;font-weight:700">'+titles[_WZ.step]+'</div><button class="modal-close" onclick="closeWiz()">✕</button></div>'
     +'<div class="wiz-prog">'+bars+'</div>'
     +'<div class="wiz-body">'+body+'</div>'
-    +'<div class="wiz-foot">'+(_WZ.step>1?'<button class="wiz-back" onclick="wzBack()">← Atrás</button>':'')+'<button class="wiz-next" onclick="wzNext()"'+( canNext?'':' disabled')+'>'+( isLast?(_WZ.eid?"Guardar":"Crear"):"Siguiente →")+'</button></div>')
+    +'<div class="wiz-foot">'+(_WZ.step>1?'<button class="wiz-back" onclick="wzBack()">← Atrás</button>':'')+'<button class="wiz-next" onclick="wzNext()"'+( canNext?'':' disabled')+'>'+( isLast?(_WZ.eid?"Guardar":(_WZ.coord?(_WZ.data.tipo==="partido"?"Crear partido":"Crear gira"):"Crear")):"Siguiente →")+'</button></div>')
 }
-function wS1(){var ts=[{id:"partido",ic:"⚽",lb:"Partido"},{id:"entrenamiento",ic:"🏃",lb:"Entrenamiento"},{id:"gira",ic:"🚌",lb:"Gira / Torneo"}];var h='<div class="type-cards">';ts.forEach(function(t){h+='<div class="type-card'+((_WZ.data.tipo===t.id||(_WZ.data.tipo==="torneo"&&t.id==="gira"))?" on":"")+(t.id==="gira"?" tor":"")+'" onclick="_WZ.data.tipo=\''+t.id+'\';renderWz()"><div style="font-size:26px;margin-bottom:6px">'+t.ic+'</div><div style="font-size:11px;font-weight:700">'+t.lb+'</div></div>'});return h+'</div>'}
+function wS1(){var ts=[{id:"partido",ic:"⚽",lb:"Partido"},{id:"entrenamiento",ic:"🏃",lb:"Entrenamiento"},{id:"gira",ic:"🚌",lb:"Gira / Torneo"}];if(_WZ.coord)ts=ts.filter(function(x){return x.id!=="entrenamiento"});var h='<div class="type-cards">';ts.forEach(function(t){h+='<div class="type-card'+((_WZ.data.tipo===t.id||(_WZ.data.tipo==="torneo"&&t.id==="gira"))?" on":"")+(t.id==="gira"?" tor":"")+'" onclick="_WZ.data.tipo=\''+t.id+'\';renderWz()"><div style="font-size:26px;margin-bottom:6px">'+t.ic+'</div><div style="font-size:11px;font-weight:700">'+t.lb+'</div></div>'});return h+'</div>'}
 function wS2(){
   var esp=_WZ.data.esp;var isMatch=(_WZ.data.tipo==="partido"||_WZ.data.tipo==="gira");
   var h='<div class="inp-lbl">'+(_WZ.data.tipo==="gira"?"Nombre de la gira / torneo":"Rival")+'</div>'
@@ -2415,10 +2427,12 @@ return h+'</div><div style="font-size:11px;color:var(--ink3);text-align:center;m
 function wS4(){var lg=_WZ.data.log;return'<div class="inp-lbl">Punto de encuentro</div><input class="inp" value="'+lg.enc+'" oninput="_WZ.data.log.enc=this.value"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><div class="inp-lbl">Hora de cita</div><input type="time" class="inp" style="margin:0" value="'+lg.henc+'" onchange="_WZ.data.log.henc=this.value"></div><div><div class="inp-lbl">Costo</div><input class="inp" style="margin:0" value="'+lg.costo+'" oninput="_WZ.data.log.costo=this.value"></div></div><div style="height:8px"></div><div class="inp-lbl">Transporte</div><input class="inp" value="'+lg.trans+'" oninput="_WZ.data.log.trans=this.value"><div class="inp-lbl">Almuerzo</div><input class="inp" value="'+lg.alm+'" oninput="_WZ.data.log.alm=this.value">'}
 function togWzJ(id){if(_WZ.data.jug[id])delete _WZ.data.jug[id];else _WZ.data.jug[id]=true;renderWz()}
 function wzSelAll(){var js=T().j;var all=js.every(function(j){return _WZ.data.jug[j.id]});js.forEach(function(j){if(all)delete _WZ.data.jug[j.id];else _WZ.data.jug[j.id]=true});renderWz()}
-function wzNext(){var maxS=(_WZ.data.tipo==="torneo"||_WZ.data.tipo==="gira")?4:3;if(_WZ.step<maxS){_WZ.step++;renderWz()}else saveWz()}
-function wzBack(){if(_WZ.step>1){_WZ.step--;renderWz()}}
+function wzNext(){var st=wzSteps(),i=st.indexOf(_WZ.step);if(i<st.length-1){_WZ.step=st[i+1];renderWz()}else saveWz()}
+function wzBack(){var st=wzSteps(),i=st.indexOf(_WZ.step);if(i>0){_WZ.step=st[i-1];renderWz()}}
+// DT: convocar jugadores a un partido que creó el coordinador (abre directo en Jugadores)
+function openConvocar(cvid){openWz(cvid,null);_WZ.step=3;renderWz()}
 async function saveWz(){
-  var ids=Object.keys(_WZ.data.jug).map(Number);if(!ids.length){toast("⚠ Seleccioná jugadores");return}
+  var ids=Object.keys(_WZ.data.jug).map(Number);if(!ids.length&&!_WZ.coord){toast("⚠ Seleccioná jugadores");return}
   var t=T();
   if(_WZ.eid){
     var cv=fCV(TID,_WZ.eid);if(cv){cv.tipo=_WZ.data.tipo;cv.rival=_WZ.data.rival||"Sin nombre";cv.fecha=_WZ.data.fecha;cv.hora=_WZ.data.hora;cv.cit=_WZ.data.tipo!=="entrenamiento"?(_WZ.data.cit||citDef(_WZ.data.hora)):"";cv.lugar=_WZ.data.lugar||"Por confirmar";cv.lim=_WZ.data.lim;cv.torneo_id=_WZ.data.torneo_id||null;if(_WZ.data.tipo!=="entrenamiento")cv.esp=JSON.parse(JSON.stringify(_WZ.data.esp));if(_WZ.data.tipo==="gira"||_WZ.data.tipo==="torneo")cv.logistica=_WZ.data.log;var nr={};ids.forEach(function(i){nr[i]=cv.resp[i]||"pendiente"});cv.resp=nr;cv.jug=ids;
@@ -2430,6 +2444,7 @@ async function saveWz(){
         if(cpRows.length)await sb.from('conv_players').insert(cpRows);
       }
     }
+    if(cv&&cv.jug.length)delete cv.porConvocar;
     var nl=cv?notifyLoans(t,cv,window._wzPrevJug):0;
     toast(nl?"✅ Actualizada · avisamos al otro DT":"✅ Actualizada")
   }else{
@@ -2443,7 +2458,15 @@ async function saveWz(){
         if(cpRows.length)await sb.from('conv_players').insert(cpRows);
       }
     }
+    if(_WZ.coord){
+      // Lo crea el coordinador: queda sin jugadores hasta que el DT convoca
+      nc.porConvocar=true;nc.creadoPor="coord";
+      var dtc=t.staff[0]?gSt(t.staff[0].sid):null;
+      ALERTS.unshift({id:Date.now(),tipo:"coord",msg:"📅 El coordinador creó "+(nc.tipo==="partido"?"el partido ":"la gira ")+nc.rival+" para "+t.name+" ("+fmt(nc.fecha)+") · falta convocar"+(dtc?" · aviso a "+dtc.n:""),f:"Ahora",read:false});
+      t.cv.unshift(nc);toast("📅 "+(nc.tipo==="partido"?"Partido creado":"Gira creada")+" · avisamos al DT");
+    }else{
     t.cv.unshift(nc);var nl=notifyLoans(t,nc,null);toast(nl?"🎉 Convocatoria creada · avisamos al otro DT":"🎉 Convocatoria creada!")
+    }
   }
   closeWiz();render()
 }

@@ -103,6 +103,33 @@ function check(name, cond, detail) {
   const base = await E(() => { const a = getAttDots(2, 4); return { totalP: a.totalP }; });
   check('el partido a préstamo se suma a su asistencia', att.totalP === base.totalP + 1, { att, base });
 
+  console.log('Coordinador crea el partido, el DT convoca');
+  await fresh();
+  await E(() => setRole('coord'));
+  check('Calendario: botón "+ Crear partido" y sin "Invitar"', await E(() => { navTo(2); const t = document.getElementById('content').innerText; return /\+ Crear partido/.test(t) && !/Invitar/.test(t); }));
+  await E(() => { TID = 1; openWz(null, null, true); });
+  check('coordinador solo puede crear partido o gira', await E(() => { const t = document.getElementById('wiz-root').innerText; return /Partido/.test(t) && /Gira/.test(t) && !/Entrenamiento/.test(t); }));
+  await E(() => { wzNext(); _WZ.data.rival = 'vs. Club Coordinado'; _WZ.data.fecha = '2026-11-22'; });
+  check('el asistente no tiene paso Jugadores (2 pasos)', await E(() => wzSteps().join(',') === '1,2' && /Crear partido/.test(document.querySelector('.wiz-next').innerText)));
+  await E(() => wzNext());
+  const pc = await E(() => { const c = gT(1).cv.find(x => x.rival === 'vs. Club Coordinado'); return c ? { jug: c.jug.length, por: c.porConvocar, alerta: ALERTS[0].msg } : null; });
+  check('se crea sin jugadores y "falta convocar"', pc && pc.jug === 0 && pc.por === true, pc);
+  check('aviso al DT del equipo', pc && /creó el partido vs\. Club Coordinado.*falta convocar · aviso a Gustavo Ferrari/.test(pc.alerta), pc && pc.alerta);
+  await E(() => { const c = gT(1).cv.find(x => x.rival === 'vs. Club Coordinado'); fCV(1, 1).cerrado = true; });
+  check('Club: el equipo figura "Falta convocar"', await E(() => faltanTxt(gT(1)) === '📋 Falta convocar' && teamStatus(gT(1)) === 'por_convocar'));
+  await E(() => { setRole('dt'); TID = 1; window._dtTeamSelected = true; navTo(0); });
+  check('Inicio del DT muestra "Falta convocar" con botón', /Falta convocar[\s\S]*Club Coordinado[\s\S]*Convocar jugadores/.test(await txt()));
+  await E(() => navTo(1));
+  check('Convocatorias del DT muestra "Falta convocar"', /Falta convocar[\s\S]*Convocar jugadores/.test(await txt()));
+  await E(() => { const c = gT(1).cv.find(x => x.rival === 'vs. Club Coordinado'); openConvocar(c.id); });
+  check('"Convocar jugadores" abre directo en Jugadores', await E(() => _WZ.step === 3 && /Seleccionar todos/.test(document.getElementById('wiz-root').innerText)));
+  await E(() => { wzSelAll(); wzNext(); });
+  const dc = await E(() => { const c = gT(1).cv.find(x => x.rival === 'vs. Club Coordinado'); return { jug: c.jug.length, por: !!c.porConvocar }; });
+  check('al guardar queda convocado (12 jugadores) y deja de faltar', dc.jug === 12 && dc.por === false, dc);
+  check('pasa a "0 de 9 · faltan 9"', /0 de 9 ⚠ Faltan 9/.test(await txt()));
+  await E(() => { setRole('padre'); ACCT_ID = 1; CID = 1; navTo(0); });
+  check('el padre ve la convocatoria recién convocada', /Club Coordinado/.test(await txt()));
+
   console.log('Padre: sub-pestaña');
   await fresh();
   await E(() => { setRole('padre'); CID = 1; navTo(1); _pTabCid[1] = 'myhijo'; render(); navTo(0); });
